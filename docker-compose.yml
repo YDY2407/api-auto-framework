@@ -1,0 +1,18 @@
+services:
+  api-tests:
+    build: .
+    image: api-tests:v2
+    container_name: api-auto-tests
+    environment:
+      - TEST_ENV=test
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./reports:/app/reports
+
+  allure-viewer:
+    image: nginx:alpine
+    container_name: api-allure-viewer
+    ports:
+      - "8088:80"
+    volumes:
+      - ./reports/allure-report:/usr/share/nginx/html:ro
