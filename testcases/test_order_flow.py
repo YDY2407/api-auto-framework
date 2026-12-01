@@ -85,5 +85,5 @@ class TestOrderFlow:
     def test_products_without_token_returns_401(self, raw_client):
         allure.dynamic.title("AUTH_001 - 未携带 Token 访问受保护接口返回 401")
         resp = raw_client.request("GET", "/api/v1/products")
-        assert resp.status_code == 200  # 故障注入演练
+        assert resp.status_code == 401
         assert resp.json()["code"] == 40101
