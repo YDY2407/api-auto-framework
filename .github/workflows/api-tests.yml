@@ -1,16 +1,12 @@
 name: API Automation Tests
 
 on:
-  # 1. 代码推送到主分支时自动触发回归测试
   push:
     branches: [ main, master ]
-  # 2. 提 Pull Request 时自动拦截缺陷（质量门禁）
   pull_request:
     branches: [ main, master ]
-  # 3. 每天北京时间 09:00（UTC 01:00）定时巡检
   schedule:
     - cron: '0 1 * * *'
-  # 4. 支持在 GitHub Actions 页面一键手动触发，并可选择用例标签
   workflow_dispatch:
     inputs:
       marker:
@@ -22,6 +18,16 @@ on:
           - all
           - smoke
           - negative
+
+# GitHub Pages 官方 OIDC 部署所需的最小权限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
   api-tests:
@@ -54,7 +60,14 @@ jobs:
             pytest --alluredir=reports/allure-results
           fi
 
-      - name: 5. 上传 HTML 与 Allure 测试报告（无论成败均保留现场）
+      - name: 5. 生成 Allure 网页报告（无论成败均生成）
+        if: always()
+        run: |
+          curl -fsSL https://repo.maven.apache.org/maven2/io/qameta/allure/allure-commandline/2.30.0/allure-commandline-2.30.0.zip -o /tmp/allure.zip
+          unzip -q /tmp/allure.zip -d /opt
+          /opt/allure-2.30.0/bin/allure generate reports/allure-results -o reports/allure-report --clean
+
+      - name: 6. 上传报告制品（HTML + Allure 原始数据）
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -64,7 +77,13 @@ jobs:
             reports/allure-results
           retention-days: 14
 
-      - name: 6. 失败时推送飞书/钉钉 Webhook 告警（配置 Secrets 后自动生效）
+      - name: 7. 打包 Allure 报告准备发布至 GitHub Pages
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: reports/allure-report
+
+      - name: 8. 失败时推送 Webhook 告警（附在线报告链接）
         if: failure()
         env:
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
@@ -72,7 +91,19 @@ jobs:
           if [ -n "$WEBHOOK_URL" ]; then
             curl -X POST "$WEBHOOK_URL" \
               -H 'Content-Type: application/json' \
-              -d '{"msg_type":"text","content":{"text":"[自动化测试告警] 接口回归失败！请查看 GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}}'
+              -d '{"msg_type":"text","content":{"text":"[自动化测试告警] 接口回归失败！\n流水线日志: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n在线 Allure 报告: https://ydy2407.github.io/api-auto-framework/"}}'
           else
             echo "未配置 WEBHOOK_URL Secret，跳过告警推送。"
           fi
+
+  deploy-pages:
+    needs: api-tests
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 发布在线 Allure 报告到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
