@@ -138,7 +138,11 @@ class ShopHandler(BaseHTTPRequestHandler):
 
         if path == "/api/v1/health":
             return self._send_json(200, {"code": 0, "message": "ok", "data": {"status": "healthy"}})
-
+        if path == "/api/v1/me":
+            username = self._authenticate()
+            if not username:
+                return
+            return self._send_json(200,{"code": 0, "message": "success", "data": {"username": username , "role": "tester"}})
         if path == "/api/v1/products":
             if not self._authenticate():
                 return
